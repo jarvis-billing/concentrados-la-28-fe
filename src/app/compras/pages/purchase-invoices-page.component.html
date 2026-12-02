@@ -200,7 +200,7 @@
             <span style="font-size: 13px; font-weight: 600; color: var(--text-muted); text-transform: uppercase; letter-spacing: .06em;">
               <i class="bi bi-lock me-1"></i>Productos registrados
             </span>
-            <span style="font-size: 12px; color: var(--text-hint);">{{ existingItems.length }} ítem(s) · {{ existingItemsTotal | number:'1.0-0' }}</span>
+            <span style="font-size: 12px; color: var(--text-hint);">{{ existingItems.length }} ítem(s) · {{ cop(existingItemsGrandTotal) }}</span>
           </div>
           <div style="padding: 0;">
             <table class="table table-sm align-middle m-0">
@@ -213,15 +213,15 @@
                 </tr>
               </thead>
               <tbody>
-                @for (item of existingItems; track item.presentationId) {
+                @for (item of existingItems; track $index) {
                   <tr style="background: var(--surface);">
                     <td style="padding: 6px 12px; border-color: var(--border);">
                       <div style="font-size: 14px; color: var(--text);">{{ item.description }}</div>
                       <div style="font-size: 12px; color: var(--text-hint); font-family: monospace;">{{ item.presentationBarcode || item.presentationId }}</div>
                     </td>
                     <td class="text-end" style="font-size: 14px; padding: 6px 12px; color: var(--text); border-color: var(--border);">{{ item.quantity }}</td>
-                    <td class="text-end" style="font-size: 14px; padding: 6px 12px; color: var(--text); border-color: var(--border);">{{ item.unitCost | number:'1.0-0' }}</td>
-                    <td class="text-end" style="font-size: 14px; font-weight: 600; padding: 6px 12px; color: var(--text); border-color: var(--border);">{{ item.totalCost | number:'1.0-0' }}</td>
+                    <td class="text-end" style="font-size: 14px; padding: 6px 12px; color: var(--text); border-color: var(--border);">{{ cop(item.unitCost) }}</td>
+                    <td class="text-end" style="font-size: 14px; font-weight: 600; padding: 6px 12px; color: var(--text); border-color: var(--border);">{{ cop(item.totalCost) }}</td>
                   </tr>
                 }
               </tbody>
@@ -266,7 +266,11 @@
           (click)="itemSortOrder = 'za'">Z–A</button>
       </div>
       <div class="items-hint">
-        <span>{{ itemsArray.controls.length }} ítem(s)@if (isEditMode){ · solo nuevos }</span>
+        @if (isEditMode && existingItems.length > 0) {
+          <span>{{ existingItems.length }} registrado(s) + {{ newItemsCount }} nuevo(s) = <strong>{{ existingItems.length + newItemsCount }} ítem(s)</strong></span>
+        } @else {
+          <span>{{ itemsArray.controls.length }} ítem(s)</span>
+        }
         <span>
           @if (form.get('globalVatRate')?.value !== null && form.get('globalVatRate')?.value !== '') {
             IVA {{ form.get('globalVatRate')?.value }}% ·
@@ -338,8 +342,8 @@
                             }
                           }
                           @switch (getCostTrend(item.ctrl)) {
-                            @case ('up') { <span class="trend-badge-up"><i class="bi bi-arrow-up me-1"></i>+{{ getCostDeltaPercent(item.ctrl) | number:'1.0-1' }}%</span> }
-                            @case ('down') { <span class="trend-badge-dn"><i class="bi bi-arrow-down me-1"></i>−{{ getCostDeltaPercent(item.ctrl) | number:'1.0-1' }}%</span> }
+                            @case ('up') { <span class="trend-badge-up"><i class="bi bi-arrow-up me-1"></i>+{{ pct(getCostDeltaPercent(item.ctrl)) }} · +{{ cop(getCostDiff(item.ctrl)) }}</span> }
+                            @case ('down') { <span class="trend-badge-dn"><i class="bi bi-arrow-down me-1"></i>−{{ pct(getCostDeltaPercent(item.ctrl)) }} · −{{ cop(getCostDiff(item.ctrl)) }}</span> }
                             @case ('same') { <span class="trend-badge-eq"><i class="bi bi-dash"></i>Igual</span> }
                             @case ('first') { <span class="trend-badge-new"><i class="bi bi-star me-1"></i>1ª vez</span> }
                           }
@@ -347,9 +351,9 @@
                         @if (getLastCostForRow(item.ctrl); as lc) {
                           <div class="last-purchase-info">
                             <i class="bi bi-clock-history"></i>
-                            Ant total: ${{ (lc.lastUnitTotalCost || lc.lastUnitCost) | number:'1.0-0' }}/u
+                            Ant total: {{ cop(lc.lastUnitTotalCost || lc.lastUnitCost) }}/u
                             @if (lc.lastUnitTotalCost && lc.lastUnitTotalCost !== lc.lastUnitCost) {
-                              <span style="color: var(--text-hint);">(base ${{ lc.lastUnitCost | number:'1.0-0' }})</span>
+                              <span style="color: var(--text-hint);">(base {{ cop(lc.lastUnitCost) }})</span>
                             }
                             @if (lc.lastSupplierName) {
                               <span class="lpi-sep">·</span>
@@ -470,30 +474,42 @@
       <span style="font-size: 10px; padding: 1px 5px; border: 1px solid var(--border); border-radius: 4px; color: var(--text-hint); background: var(--surface2);">F2</span>
     </div>
 
-    <!-- Totales -->
+    <!-- Totales: en edición incluyen lo ya registrado + lo que se está agregando -->
     <div class="pi-footer-totals">
+      @if (isEditMode && existingItems.length > 0) {
+        <div class="ft-seg" title="Total de los productos ya registrados en la factura">
+          <div class="ft-lbl">Registrado</div>
+          <div class="ft-val" style="color: var(--text-muted);">{{ cop(existingItemsGrandTotal) }}</div>
+        </div>
+        <div class="ft-sep">+</div>
+        <div class="ft-seg" title="Total de los productos que se están agregando">
+          <div class="ft-lbl">Nuevos</div>
+          <div class="ft-val" style="color: var(--accent, #0d6efd);">{{ cop(grandTotalWithVatAndFreight) }}</div>
+        </div>
+        <div class="ft-sep" style="opacity:.4;">|</div>
+      }
       <div class="ft-seg">
         <div class="ft-lbl">Subtotal</div>
-        <div class="ft-val">{{ itemsTotal | number:'1.0-0' }}</div>
+        <div class="ft-val">{{ cop(invoiceSubtotal) }}</div>
       </div>
-      @if (itemsVatTotal > 0) {
+      @if (invoiceVatTotal > 0) {
         <div class="ft-sep">+</div>
         <div class="ft-seg">
           <div class="ft-lbl">IVA</div>
-          <div class="ft-val" style="color: var(--success);">{{ itemsVatTotal | number:'1.0-0' }}</div>
+          <div class="ft-val" style="color: var(--success);">{{ cop(invoiceVatTotal) }}</div>
         </div>
       }
-      @if (freightCost > 0) {
+      @if (invoiceFreightTotal > 0) {
         <div class="ft-sep">+</div>
         <div class="ft-seg">
           <div class="ft-lbl">Flete</div>
-          <div class="ft-val" style="color: var(--warn);">{{ freightCost | number:'1.0-0' }}</div>
+          <div class="ft-val" style="color: var(--warn);">{{ cop(invoiceFreightTotal) }}</div>
         </div>
       }
       <div class="ft-sep">=</div>
       <div class="ft-seg">
-        <div class="ft-lbl">Total compra</div>
-        <div class="ft-grand">{{ grandTotalWithVatAndFreight | number:'1.0-0' }}</div>
+        <div class="ft-lbl">{{ isEditMode && existingItems.length > 0 ? 'Total factura' : 'Total compra' }}</div>
+        <div class="ft-grand">{{ cop(invoiceGrandTotal) }}</div>
       </div>
     </div>
 
@@ -575,46 +591,82 @@
           <h5 class="modal-title"><i class="bi bi-graph-up-arrow me-2"></i>Confirmar compra — costos y precios de venta</h5>
         </div>
         <div class="modal-body">
-          <p class="text-muted small mb-2">Revisa la variación de costos y, si deseas, ajusta el precio de venta antes de guardar.</p>
-          <div class="table-responsive">
+          <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+            <span class="text-muted small me-auto">Revisa la variación de costos y, si deseas, ajusta el precio de venta antes de guardar.</span>
+            <span class="badge bg-danger"><i class="bi bi-arrow-up me-1"></i>Subieron {{ confirmTrendCount('up') }}</span>
+            <span class="badge bg-success"><i class="bi bi-arrow-down me-1"></i>Bajaron {{ confirmTrendCount('down') }}</span>
+            @if (confirmTrendCount('first') + confirmTrendCount('none') > 0) {
+              <span class="badge bg-warning text-dark"><i class="bi bi-star-fill me-1"></i>Primera vez {{ confirmTrendCount('first') + confirmTrendCount('none') }}</span>
+            }
+            <span class="badge bg-secondary"><i class="bi bi-dash-circle me-1"></i>Igual {{ confirmTrendCount('same') }}</span>
+          </div>
+          <div class="input-group input-group-sm mb-2">
+            <span class="input-group-text"><i class="bi bi-search"></i></span>
+            <input type="text" class="form-control" placeholder="Filtrar por descripción, código de barras, código interno o del proveedor..."
+              [(ngModel)]="confirmSaveFilter" autocomplete="off">
+            @if (confirmSaveFilter) {
+              <button type="button" class="btn btn-outline-secondary" (click)="confirmSaveFilter = ''"><i class="bi bi-x"></i></button>
+            }
+          </div>
+          <div class="table-responsive" style="max-height: 60vh; overflow-y: auto;">
             <table class="table table-sm table-hover align-middle">
-              <thead class="table-light">
+              <thead class="table-light" style="position: sticky; top: 0; z-index: 1;">
                 <tr>
                   <th>Producto</th>
-                  <th class="text-end" style="min-width:90px">Costo/u total</th>
-                  <th class="text-end" style="min-width:80px">Anterior</th>
-                  <th class="text-center" style="min-width:110px">Tendencia</th>
-                  <th class="text-end" style="min-width:110px">Precio venta actual</th>
-                  <th class="text-end" style="min-width:130px">Nuevo precio venta</th>
+                  <th class="text-end" style="min-width:110px">Costo/u total</th>
+                  <th class="text-end" style="min-width:110px">Anterior</th>
+                  <th class="text-center" style="min-width:150px">Tendencia</th>
+                  <th class="text-end" style="min-width:120px">Precio venta actual</th>
+                  <th class="text-end" style="min-width:160px">Nuevo precio venta</th>
                 </tr>
               </thead>
               <tbody>
-                @for (item of confirmSaveItems; track item.presentationId) {
+                @for (item of filteredConfirmSaveItems; track $index) {
                   <tr>
-                    <td class="fw-semibold small">{{ item.description }}</td>
-                    <td class="text-end fw-semibold">{{ item.unitTotalCost | number:'1.0-0' }}</td>
-                    <td class="text-end text-muted">{{ (item.lastCost || 0) | number:'1.0-0' }}</td>
+                    <td class="small">
+                      <div class="fw-semibold">{{ item.description }}</div>
+                      <div class="text-muted" style="font-size: 11px;">
+                        <span class="font-monospace">{{ item.presentationId }}</span>
+                        @if (item.supplierCode) { · Prov: <span class="font-monospace">{{ item.supplierCode }}</span> }
+                      </div>
+                    </td>
+                    <td class="text-end fw-semibold text-nowrap">{{ cop(item.unitTotalCost) }}</td>
+                    <td class="text-end text-muted text-nowrap">{{ item.lastCost != null ? cop(item.lastCost) : '—' }}</td>
                     <td class="text-center">
                       @switch (item.trend) {
-                        @case ('up') { <span class="badge bg-danger"><i class="bi bi-arrow-up me-1"></i>Subió {{ item.deltaPercent | number:'1.1-1' }}%</span> }
-                        @case ('down') { <span class="badge bg-success"><i class="bi bi-arrow-down me-1"></i>Bajó {{ item.deltaPercent | number:'1.1-1' }}%</span> }
+                        @case ('up') {
+                          <span class="badge bg-danger"><i class="bi bi-arrow-up me-1"></i>Subió {{ pct(item.deltaPercent) }}</span>
+                          <div class="small text-danger">+{{ cop(item.diff) }}</div>
+                        }
+                        @case ('down') {
+                          <span class="badge bg-success"><i class="bi bi-arrow-down me-1"></i>Bajó {{ pct(item.deltaPercent) }}</span>
+                          <div class="small text-success">−{{ cop(-(item.diff || 0)) }}</div>
+                        }
                         @case ('same') { <span class="badge bg-secondary"><i class="bi bi-dash-circle me-1"></i>Igual</span> }
+                        @case ('none') { <span class="badge bg-light text-dark border" title="No se pudo consultar el último costo"><i class="bi bi-question-circle me-1"></i>Sin historial</span> }
                         @default { <span class="badge bg-warning text-dark"><i class="bi bi-star-fill me-1"></i>Primera vez</span> }
                       }
                     </td>
-                    <td class="text-end text-muted small">{{ getCurrentSalePrice(item.presentationId) | number:'1.0-0' }}</td>
+                    <td class="text-end text-muted small text-nowrap">{{ item.currentSalePrice ? cop(item.currentSalePrice) : '—' }}</td>
                     <td class="text-end">
-                      <div class="input-group input-group-sm justify-content-end">
+                      <div class="input-group input-group-sm justify-content-end flex-nowrap">
                         <span class="input-group-text">$</span>
-                        <input type="number" class="form-control text-end" style="max-width:100px"
-                          [value]="getCurrentSalePrice(item.presentationId)" min="0" step="1"
-                          (change)="setPendingSalePrice(item.presentationId, $any($event.target).valueAsNumber)">
+                        <input type="text" class="form-control text-end" style="max-width:120px"
+                          appCurrencyFormat [ngModel]="item.newSalePrice"
+                          (ngModelChange)="onConfirmSalePriceChange(item, $event)">
                       </div>
-                      @if (hasPendingSalePriceChange(item.presentationId)) {
-                        <small class="text-info"><i class="bi bi-pencil-fill me-1"></i>Se modificará</small>
-                      }
+                      <div class="small text-nowrap">
+                        @if (confirmMargin(item); as m) {
+                          <span [class]="m < 0 ? 'text-danger' : 'text-muted'" title="Margen sobre el precio de venta">Margen {{ m | number:'1.1-1' }}%</span>
+                        }
+                        @if (hasPendingSalePriceChange(item.presentationId)) {
+                          <span class="text-info ms-1"><i class="bi bi-pencil-fill me-1"></i>Se modificará</span>
+                        }
+                      </div>
                     </td>
                   </tr>
+                } @empty {
+                  <tr><td colspan="6" class="text-center text-muted small py-3">No hay productos que coincidan con «{{ confirmSaveFilter }}»</td></tr>
                 }
               </tbody>
             </table>
@@ -664,19 +716,36 @@
             </div>
           }
           @if (supplierCodeConflict) {
-            <div class="small text-danger mt-2">
-              <i class="bi bi-exclamation-triangle me-1"></i>Este código ya está asignado a <strong>{{ supplierCodeConflict }}</strong>.
+            <div class="alert alert-warning py-2 small mt-2 mb-0">
+              <div><i class="bi bi-exclamation-triangle me-1"></i>El código <strong>{{ sce.value.trim().toUpperCase() }}</strong> ya está asignado a:</div>
+              <div class="fw-semibold my-1">{{ supplierCodeConflict }}</div>
+              <div>Si continúa, se <strong>quitará de ese producto</strong> y quedará asignado a <strong>{{ sce.productName }}</strong>,
+                para que el código siempre identifique a un solo producto.</div>
             </div>
+            <label class="form-label small mt-2 mb-1" for="previousOwnerCodeInput">
+              Nuevo código para <strong>{{ supplierCodeConflict }}</strong> <span class="text-muted">(opcional)</span>
+            </label>
+            <input id="previousOwnerCodeInput" type="text" class="form-control form-control-sm text-uppercase" autocomplete="off"
+              [class.is-invalid]="!!previousOwnerCodeError"
+              [(ngModel)]="sce.previousOwnerCode" placeholder="Déjelo vacío para que quede sin código"
+              (keydown.enter)="$event.preventDefault(); saveSupplierCode()">
+            @if (previousOwnerCodeError) {
+              <div class="invalid-feedback d-block">{{ previousOwnerCodeError }}</div>
+            } @else {
+              <div class="form-text">
+                {{ sce.previousOwnerCode.trim() ? 'El producto anterior quedará con el código ' + sce.previousOwnerCode.trim().toUpperCase() + '.' : 'Si lo deja vacío, el producto anterior quedará sin código de proveedor.' }}
+              </div>
+            }
           }
         </div>
         <div class="modal-footer">
           <button type="button" class="btn btn-outline-secondary" (click)="cancelSupplierCodeEdit()">
             {{ sce.suggested ? 'No, gracias' : 'Cancelar' }}
           </button>
-          <button type="button" class="btn btn-primary" (click)="saveSupplierCode()"
-            [disabled]="savingSupplierCode || !!supplierCodeConflict">
+          <button type="button" class="btn" [class.btn-primary]="!supplierCodeConflict" [class.btn-warning]="!!supplierCodeConflict"
+            (click)="saveSupplierCode()" [disabled]="savingSupplierCode || !!previousOwnerCodeError">
             @if (savingSupplierCode) { <span class="spinner-border spinner-border-sm me-1"></span> }
-            Guardar código
+            {{ supplierCodeConflict ? 'Reasignar a este producto' : 'Guardar código' }}
           </button>
         </div>
       </div>

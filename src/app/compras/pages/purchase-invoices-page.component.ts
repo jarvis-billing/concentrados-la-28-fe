@@ -21,6 +21,26 @@ import { BulkPresentationPriceUpdateRequest, PresentationPriceUpdate } from '../
 import { PurchasePaymentModalComponent, PurchasePaymentResult } from '../components/purchase-payment-modal/purchase-payment-modal.component';
 import { SupplierPaymentsService } from '../services/supplier-payments.service';
 
+type CostTrend = 'up' | 'down' | 'same' | 'first' | 'none';
+
+interface ConfirmSaveItem {
+  description: string;
+  presentationId: string;
+  productCode: string;
+  supplierCode: string;
+  unitTotalCost: number;
+  lastCost: number | null;
+  trend: CostTrend;
+  /** Variación con signo (positivo = subió) */
+  deltaPercent: number | null;
+  diff: number | null;
+  currentSalePrice: number;
+  newSalePrice: number | null;
+}
+
+/** Diferencias menores a 1 peso se consideran iguales (redondeos de IVA/flete) */
+const SAME_COST_TOLERANCE = 1;
+
 interface ProductSuggestion {
   product: Product;
   presentation: Presentation;
@@ -140,6 +160,12 @@ export class PurchaseInvoicesPageComponent implements OnInit, OnDestroy {
     otherPresentation: { label: string; code: string } | null;
     value: string;
     suggested: boolean;
+    /** Conflicto informado por el servidor (por si la lista local está desactualizada) */
+    serverConflict: string | null;
+    /** Código al que corresponde serverConflict */
+    serverConflictCode: string | null;
+    /** Nuevo código opcional para el producto que tenía el código (al reasignar) */
+    previousOwnerCode: string;
   } | null = null;
   savingSupplierCode = false;
   // Precio de venta pendiente de actualizar (editado por el usuario en modal de confirmación)
@@ -147,7 +173,8 @@ export class PurchaseInvoicesPageComponent implements OnInit, OnDestroy {
 
   // Confirmación de guardado con resumen de costos
   showConfirmSaveModal = false;
-  confirmSaveItems: { description: string; presentationId: string; unitTotalCost: number; trend: string; deltaPercent: number | null; lastCost: number | null }[] = [];
+  confirmSaveItems: ConfirmSaveItem[] = [];
+  confirmSaveFilter = '';
   private pendingSavePayload: any = null;
   private pendingSaveValidItems: any[] = [];
 
@@ -511,7 +538,10 @@ export class PurchaseInvoicesPageComponent implements OnInit, OnDestroy {
       currentCode: presentation.supplierCode || '',
       otherPresentation: other ? { label: other.label || other.barcode, code: other.supplierCode! } : null,
       value: suggested || presentation.supplierCode || other?.supplierCode || '',
-      suggested: !!suggested
+      suggested: !!suggested,
+      serverConflict: null,
+      serverConflictCode: null,
+      previousOwnerCode: ''
     };
     setTimeout(() => {
       const el = document.getElementById('supplierCodeInput') as HTMLInputElement | null;
@@ -525,10 +555,28 @@ export class PurchaseInvoicesPageComponent implements OnInit, OnDestroy {
     const edit = this.supplierCodeEdit;
     const code = (edit?.value || '').trim().toUpperCase();
     if (!edit || !code) return null;
+    if (edit.serverConflict && edit.serverConflictCode === code) return edit.serverConflict;
     for (const prod of this.allProducts) {
       if (prod.id === edit.productId) continue;
       const pres = (prod.presentations || []).find(p => (p.supplierCode || '').toUpperCase() === code);
       if (pres) return `${prod.description}${pres.label ? ' - ' + pres.label : ''}`;
+    }
+    return null;
+  }
+
+  /** Validación del nuevo código opcional para el producto anterior */
+  get previousOwnerCodeError(): string | null {
+    const edit = this.supplierCodeEdit;
+    const newCode = (edit?.previousOwnerCode || '').trim().toUpperCase();
+    if (!edit || !newCode || !this.supplierCodeConflict) return null;
+    const code = (edit.value || '').trim().toUpperCase();
+    if (newCode === code) return 'Debe ser diferente al código que se está reasignando';
+    for (const prod of this.allProducts) {
+      if (prod.id === edit.productId) continue; // intercambio de códigos permitido
+      const holdsReassigned = (prod.presentations || []).some(p => (p.supplierCode || '').toUpperCase() === code);
+      if (holdsReassigned) continue; // es el producto anterior
+      const pres = (prod.presentations || []).find(p => (p.supplierCode || '').toUpperCase() === newCode);
+      if (pres) return `Ya está asignado a ${prod.description}${pres.label ? ' - ' + pres.label : ''}`;
     }
     return null;
   }
@@ -547,22 +595,39 @@ export class PurchaseInvoicesPageComponent implements OnInit, OnDestroy {
       this.cancelSupplierCodeEdit();
       return;
     }
-    if (this.supplierCodeConflict) {
-      toast.error(`El código ${code} ya está asignado a ${this.supplierCodeConflict}`);
+    // Si el código ya es de otro producto, guardar = reasignarlo a este producto
+    const previousOwner = this.supplierCodeConflict;
+    const reassign = !!previousOwner;
+    if (reassign && this.previousOwnerCodeError) {
+      toast.error(`Nuevo código del producto anterior: ${this.previousOwnerCodeError}`);
       return;
     }
+    const previousOwnerCode = reassign ? (edit.previousOwnerCode || '').trim().toUpperCase() : '';
     this.savingSupplierCode = true;
-    this.productService.updateSupplierCode(edit.productId, edit.presentationBarcode, code).subscribe({
+    this.productService.updateSupplierCode(edit.productId, edit.presentationBarcode, code, reassign, previousOwnerCode).subscribe({
       next: () => {
         this.savingSupplierCode = false;
-        toast.success(code
-          ? `Código del proveedor ${code} asignado a ${edit.productName}`
-          : `Se quitó el código del proveedor de ${edit.productName}`);
+        if (!code) {
+          toast.success(`Se quitó el código del proveedor de ${edit.productName}`);
+        } else if (reassign) {
+          toast.success(previousOwnerCode
+            ? `Código ${code} reasignado a ${edit.productName}. ${previousOwner} quedó con el código ${previousOwnerCode}`
+            : `Código ${code} reasignado a ${edit.productName}. ${previousOwner} quedó sin código de proveedor`,
+            { duration: 7000 });
+        } else {
+          toast.success(`Código del proveedor ${code} asignado a ${edit.productName}`);
+        }
         this.cancelSupplierCodeEdit();
       },
       error: (err) => {
         this.savingSupplierCode = false;
         const msg = typeof err?.error === 'string' ? err.error : (err?.error?.message || err?.error?.error);
+        if (err?.status === 409 && !reassign) {
+          // El servidor detectó que el código ya está en otro producto: ofrecer reasignar
+          edit.serverConflict = (msg || '').replace(/^.*ya está asignado al producto:\s*/i, '') || 'otro producto';
+          edit.serverConflictCode = code;
+          return;
+        }
         toast.error(msg || 'No se pudo actualizar el código del proveedor');
       }
     });
@@ -651,6 +716,17 @@ export class PurchaseInvoicesPageComponent implements OnInit, OnDestroy {
     toast.info(`Última compra de ${productName}: ${formatted}/u el ${dateStr}${supplier}`, { duration: 6000 });
   }
 
+  /** Formato moneda COP: $ 24.962.582 */
+  cop(value: number | null | undefined): string {
+    return this.formatCurrency(Number(value) || 0);
+  }
+
+  /** Porcentaje legible con máximo 2 decimales: 12,5 % · 0,04 % */
+  pct(value: number | null | undefined): string {
+    const v = Math.abs(Number(value) || 0);
+    return new Intl.NumberFormat('es-CO', { minimumFractionDigits: 1, maximumFractionDigits: 2 }).format(v) + ' %';
+  }
+
   private formatCurrency(value: number): string {
     return new Intl.NumberFormat('es-CO', { style: 'currency', currency: 'COP', minimumFractionDigits: 0, maximumFractionDigits: 0 }).format(value);
   }
@@ -665,33 +741,46 @@ export class PurchaseInvoicesPageComponent implements OnInit, OnDestroy {
   }
 
   /**
-   * Tendencia del costo TOTAL (con IVA + flete) respecto a la última compra.
-   * Compara getUnitTotal(g) vs lastUnitTotalCost para ser consistente con el modal de confirmación.
-   * 'up' = subió, 'down' = bajó, 'same' = igual, 'first' = primera vez, 'none' = aún no consultado.
+   * Clasifica el costo actual frente al último costo registrado.
+   * Única fuente de verdad para la fila y para el modal de confirmación.
+   * - Sin costo anterior válido (> 0) → 'first'
+   * - Diferencia menor a SAME_COST_TOLERANCE → 'same'
    */
-  getCostTrend(g: FormGroup): 'up' | 'down' | 'same' | 'first' | 'none' {
-    const id = g.get('presentationId')?.value;
-    if (!id) return 'none';
-    if (!this.lastCostByPresentation.has(id)) return 'none';
-    const info = this.lastCostByPresentation.get(id);
-    if (!info || info.lastUnitTotalCost == null) return 'first';
-    const currentTotal = this.getUnitTotal(g);
-    if (currentTotal <= 0) return 'none';
-    const diff = currentTotal - info.lastUnitTotalCost;
-    if (Math.abs(diff) < 0.5) return 'same';   // tolerancia de $0.5 para redondeos
-    return diff > 0 ? 'up' : 'down';
+  private classifyCost(current: number, last: number | null | undefined): { trend: CostTrend; deltaPercent: number | null; diff: number | null } {
+    if (last == null || !(last > 0)) return { trend: 'first', deltaPercent: null, diff: null };
+    const diff = current - last;
+    if (Math.abs(diff) < SAME_COST_TOLERANCE) return { trend: 'same', deltaPercent: 0, diff: 0 };
+    return { trend: diff > 0 ? 'up' : 'down', deltaPercent: (diff / last) * 100, diff };
   }
 
   /**
-   * Diferencia porcentual del costo TOTAL (positivo = subió, negativo = bajó).
-   * Devuelve valor absoluto — el signo lo indica la flecha del badge.
+   * Tendencia del costo TOTAL (con IVA + flete) respecto a la última compra.
+   * 'up' = subió, 'down' = bajó, 'same' = igual, 'first' = primera vez, 'none' = aún no consultado.
    */
+  getCostTrend(g: FormGroup): CostTrend {
+    const id = g.get('presentationId')?.value;
+    if (!id || !this.lastCostByPresentation.has(id)) return 'none';
+    const currentTotal = this.getUnitTotal(g);
+    if (currentTotal <= 0) return 'none';
+    return this.classifyCost(currentTotal, this.lastCostByPresentation.get(id)?.lastUnitTotalCost).trend;
+  }
+
+  /** Variación porcentual absoluta del costo TOTAL (el signo lo indica la flecha del badge). */
   getCostDeltaPercent(g: FormGroup): number | null {
     const info = this.getLastCostForRow(g);
-    if (!info || !info.lastUnitTotalCost) return null;
     const currentTotal = this.getUnitTotal(g);
-    if (currentTotal <= 0) return null;
-    return Math.abs(((currentTotal - info.lastUnitTotalCost) / info.lastUnitTotalCost) * 100);
+    if (!info || currentTotal <= 0) return null;
+    const { deltaPercent } = this.classifyCost(currentTotal, info.lastUnitTotalCost);
+    return deltaPercent == null ? null : Math.abs(deltaPercent);
+  }
+
+  /** Diferencia absoluta en pesos del costo TOTAL por unidad frente a la última compra */
+  getCostDiff(g: FormGroup): number | null {
+    const info = this.getLastCostForRow(g);
+    const currentTotal = this.getUnitTotal(g);
+    if (!info || currentTotal <= 0) return null;
+    const { diff } = this.classifyCost(currentTotal, info.lastUnitTotalCost);
+    return diff == null ? null : Math.abs(diff);
   }
 
   recalcItem(g: FormGroup) {
@@ -710,7 +799,11 @@ export class PurchaseInvoicesPageComponent implements OnInit, OnDestroy {
     const vatRate = Number(g.get('vatRate')?.value || 0);
     const applies = g.get('applyFreight')?.value === true;
     const freightRate = this.normalizeToNumber(this.form.get('freightRate')?.value) || 0;
-    return unit + unit * (vatRate / 100) + (applies ? freightRate : 0);
+    const qty = Number(g.get('quantity')?.value || 0);
+    // Igual que mapItemsForSave: flete total (redondeado) / cantidad
+    const freightPerUnit = !applies ? 0
+      : qty > 0 ? Math.round(freightRate * qty) / qty : freightRate;
+    return unit + unit * (vatRate / 100) + freightPerUnit;
   }
 
   /** Computa subtotal directamente desde controles habilitados (sin depender de totalCost disabled). */
@@ -875,8 +968,9 @@ export class PurchaseInvoicesPageComponent implements OnInit, OnDestroy {
     const trendSummary = this.buildTrendSummary(mappedItems);
 
     if (trendSummary.length > 0) {
-      // Hay productos con historial: mostrar modal de confirmación
+      // Mostrar todos los productos (suben, bajan, primera vez e iguales) para confirmar
       this.confirmSaveItems = trendSummary;
+      this.confirmSaveFilter = '';
       this.pendingSavePayload = { raw, selectedSupplier, mappedItems, validItems };
       this.showConfirmSaveModal = true;
       return;
@@ -916,33 +1010,64 @@ export class PurchaseInvoicesPageComponent implements OnInit, OnDestroy {
   }
 
   /**
-   * Construye resumen de tendencias para el modal de confirmación.
-   * Incluye solo ítems que tienen historial consultado (excluye 'none').
+   * Construye el resumen para el modal de confirmación con TODOS los ítems:
+   * ordenados de mayor alza a mayor baja, luego primera vez / sin historial y al final los iguales.
    */
-  private buildTrendSummary(mappedItems: any[]): { description: string; presentationId: string; unitTotalCost: number; trend: string; deltaPercent: number | null; lastCost: number | null }[] {
-    return mappedItems.map(it => {
+  private buildTrendSummary(mappedItems: any[]): ConfirmSaveItem[] {
+    const order: Record<CostTrend, number> = { up: 0, down: 0, first: 1, none: 2, same: 3 };
+    const items = mappedItems.map((it): ConfirmSaveItem => {
+      const consulted = this.lastCostByPresentation.has(it.presentationId);
       const info = this.lastCostByPresentation.get(it.presentationId);
-      if (!info) return null; // sin consultar, no incluir
-      const current = it.unitTotalCost;
-      let trend = 'first';
-      let deltaPercent: number | null = null;
-      let lastCost: number | null = null;
-      if (info.lastUnitTotalCost != null) {
-        lastCost = info.lastUnitTotalCost;
-        const diff = current - info.lastUnitTotalCost;
-        if (Math.abs(diff) < 0.01) trend = 'same';
-        else trend = diff > 0 ? 'up' : 'down';
-        deltaPercent = ((current - info.lastUnitTotalCost) / info.lastUnitTotalCost) * 100;
-      }
+      const current = Number(it.unitTotalCost) || 0;
+      const lastCost = info?.lastUnitTotalCost != null && info.lastUnitTotalCost > 0 ? info.lastUnitTotalCost : null;
+      const cls = consulted ? this.classifyCost(current, lastCost) : { trend: 'none' as CostTrend, deltaPercent: null, diff: null };
+      const entry = this.presentationIndex.get(it.presentationBarcode || it.presentationId);
+      const currentSalePrice = this.getCurrentSalePrice(it.presentationId);
       return {
         description: it.description,
         presentationId: it.presentationId,
+        productCode: entry?.product.productCode || '',
+        supplierCode: entry?.presentation.supplierCode || '',
         unitTotalCost: current,
-        trend,
-        deltaPercent,
-        lastCost
+        lastCost,
+        trend: cls.trend,
+        deltaPercent: cls.deltaPercent,
+        diff: cls.diff,
+        currentSalePrice,
+        newSalePrice: this.pendingSalePriceUpdates.get(it.presentationId) ?? (currentSalePrice || null)
       };
-    }).filter((x): x is NonNullable<typeof x> => x !== null);
+    });
+    return items.sort((x, y) =>
+      (order[x.trend] - order[y.trend])
+      || ((y.deltaPercent ?? 0) - (x.deltaPercent ?? 0))
+      || x.description.localeCompare(y.description));
+  }
+
+  /** Ítems del modal filtrados por descripción, código de barras, código interno o del proveedor */
+  get filteredConfirmSaveItems(): ConfirmSaveItem[] {
+    const q = this.confirmSaveFilter.trim().toLowerCase();
+    if (!q) return this.confirmSaveItems;
+    return this.confirmSaveItems.filter(it =>
+      it.description.toLowerCase().includes(q)
+      || it.presentationId.toLowerCase().includes(q)
+      || it.productCode.toLowerCase().includes(q)
+      || it.supplierCode.toLowerCase().includes(q));
+  }
+
+  confirmTrendCount(trend: CostTrend): number {
+    return this.confirmSaveItems.filter(i => i.trend === trend).length;
+  }
+
+  onConfirmSalePriceChange(item: ConfirmSaveItem, value: number | null): void {
+    item.newSalePrice = value;
+    this.setPendingSalePrice(item.presentationId, Number(value) || 0);
+  }
+
+  /** Margen del nuevo precio de venta sobre el costo total */
+  confirmMargin(item: ConfirmSaveItem): number | null {
+    const price = Number(item.newSalePrice) || 0;
+    if (price <= 0 || item.unitTotalCost <= 0) return null;
+    return ((price - item.unitTotalCost) / price) * 100;
   }
 
   confirmSave(): void {
@@ -1306,6 +1431,40 @@ export class PurchaseInvoicesPageComponent implements OnInit, OnDestroy {
 
   get grandTotal(): number {
     return this.existingItemsTotal + this.itemsTotal;
+  }
+
+  // Totales de la factura completa = ítems ya registrados + ítems nuevos que se están agregando
+  get existingItemsVat(): number {
+    return this.existingItems.reduce((acc, item) => acc + (Number(item.vatAmount) || 0), 0);
+  }
+
+  get existingItemsFreight(): number {
+    return this.existingItems.reduce((acc, item) => acc + (Number(item.freightAmount) || 0), 0);
+  }
+
+  get existingItemsGrandTotal(): number {
+    return this.existingItemsTotal + this.existingItemsVat + this.existingItemsFreight;
+  }
+
+  get invoiceSubtotal(): number {
+    return this.existingItemsTotal + this.itemsTotal;
+  }
+
+  get invoiceVatTotal(): number {
+    return this.existingItemsVat + this.itemsVatTotal;
+  }
+
+  get invoiceFreightTotal(): number {
+    return this.existingItemsFreight + this.freightCost;
+  }
+
+  get invoiceGrandTotal(): number {
+    return this.existingItemsGrandTotal + this.grandTotalWithVatAndFreight;
+  }
+
+  /** Ítems nuevos con producto seleccionado (excluye la fila vacía de captura) */
+  get newItemsCount(): number {
+    return this.itemsArray.controls.filter(c => !!c.get('presentationId')?.value).length;
   }
 
   // ==================== AUTOGUARDADO ====================

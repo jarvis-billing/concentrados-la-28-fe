@@ -141,8 +141,10 @@ export class ProductoService {
    * Asigna (o quita, si viene vacío) el código del proveedor a una presentación.
    * Hay un solo código por producto: el backend lo quita de las demás presentaciones.
    */
-  updateSupplierCode(productId: string, presentation: string, supplierCode: string): Observable<Product> {
-    return this.http.patch<Product>(`${this.url}/${productId}/supplier-code`, { presentation, supplierCode }).pipe(
+  updateSupplierCode(productId: string, presentation: string, supplierCode: string,
+                     reassign = false, previousOwnerCode = ''): Observable<Product> {
+    return this.http.patch<Product>(`${this.url}/${productId}/supplier-code`,
+      { presentation, supplierCode, reassign: String(reassign), previousOwnerCode }).pipe(
       tap(() => { this.fetchAll(); this.notifyExternalChange(); })
     );
   }

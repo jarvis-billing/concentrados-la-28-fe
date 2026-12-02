@@ -76,10 +76,11 @@
                             <hr />
                             <div class="row">
                                 <div class="col-6 mb-3" formGroupName="stock">
-                                    <label>Cantidad</label>
-                                    <input type="number" formControlName="quantity" min="0"
-                                        [step]="productoForm.get('saleType')?.value === 'UNIT' ? '1' : '0.01'"
-                                        class="form-control" />
+                                    <label>Cantidad <i class="bi bi-lock-fill text-muted" style="font-size:.8rem;"></i></label>
+                                    <input type="number" formControlName="quantity" readonly tabindex="-1"
+                                        class="form-control bg-light" style="cursor: not-allowed;"
+                                        title="Solo informativo: el stock se modifica con compras, ventas y ajustes de inventario" />
+                                    <small class="text-muted">Solo informativo. Se modifica con compras, ventas y ajustes de inventario.</small>
                                 </div>
                                 <div class="col-6 mb-3" formGroupName="stock">
                                     <label>Unidad de medida</label>
