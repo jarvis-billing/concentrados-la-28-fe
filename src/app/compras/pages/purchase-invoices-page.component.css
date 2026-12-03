@@ -484,6 +484,8 @@
   vertical-align: middle;
 }
 .pi-td-product { min-width: 240px; }
+.pi-td-sub { font-size: 12px; color: var(--text-muted); white-space: nowrap; }
+.pi-td-sub-lbl { font-size: 10px; text-transform: uppercase; letter-spacing: .03em; color: var(--text-hint); font-weight: 500; }
 .pi-td-computed { font-size: 14px; font-weight: 600; white-space: nowrap; }
 .pi-td-total { font-size: 15px; font-weight: 700; color: var(--accent); white-space: nowrap; }
 
@@ -493,6 +495,8 @@
   .pi-card-bd { padding: 8px 10px; }
   .pi-footer-totals .ft-seg:nth-child(n+4) { display: none; }
   .pi-footer-totals .ft-sep:nth-child(n+5) { display: none; }
+  /* El total siempre visible (en edición hay segmentos extra: Registrado + Nuevos) */
+  .pi-footer-totals .ft-seg:last-child { display: block; }
 }
 
 /* Chip del código del proveedor en la fila de compra */

@@ -806,6 +806,20 @@ export class PurchaseInvoicesPageComponent implements OnInit, OnDestroy {
     return unit + unit * (vatRate / 100) + freightPerUnit;
   }
 
+  /** Flete por unidad incluido en el costo total/u (flete de la línea / cantidad) */
+  getUnitFreight(g: FormGroup): number {
+    const unit = this.normalizeToNumber(g.get('unitCost')?.value) || 0;
+    const vatRate = Number(g.get('vatRate')?.value || 0);
+    return this.getUnitTotal(g) - unit - unit * (vatRate / 100);
+  }
+
+  /** Costo total por unidad sin IVA (costo/u + flete/u) */
+  getUnitTotalWithoutVat(g: FormGroup): number {
+    const unit = this.normalizeToNumber(g.get('unitCost')?.value) || 0;
+    const vatRate = Number(g.get('vatRate')?.value || 0);
+    return this.getUnitTotal(g) - unit * (vatRate / 100);
+  }
+
   /** Computa subtotal directamente desde controles habilitados (sin depender de totalCost disabled). */
   getItemSubtotal(g: FormGroup): number {
     const qty = Number(g.get('quantity')?.value || 0);

@@ -290,9 +290,9 @@
                 <th class="text-end" style="width: 80px;">Cant.</th>
                 <th style="width: 150px;">Costo/u</th>
                 <th style="width: 90px;">IVA %</th>
-                <th class="text-center" style="width: 60px;">Flete</th>
-                <th class="text-end" style="width: 110px;">Subtotal</th>
-                <th class="text-end" style="width: 110px;">Total</th>
+                <th class="text-center" style="width: 90px;">Flete</th>
+                <th class="text-end" style="width: 140px;" title="Costo por unidad incluyendo flete, sin IVA y con IVA">Costo total/u</th>
+                <th class="text-end" style="width: 120px;">Total</th>
                 <th style="width: 36px;"></th>
               </tr>
             </thead>
@@ -423,18 +423,35 @@
                   <td class="text-center">
                     <div class="form-check form-switch mb-0 d-flex justify-content-center">
                       <input class="form-check-input mt-0" type="checkbox" formControlName="applyFreight"
-                        [title]="(form.get('freightRate')?.value ?? 0) > 0 ? 'Flete: $' + form.get('freightRate')?.value + '/u' : 'Sin tarifa'">
+                        [title]="(form.get('freightRate')?.value ?? 0) > 0 ? 'Flete: ' + cop(form.get('freightRate')?.value) + '/u' : 'Sin tarifa'">
                     </div>
+                    @if (getItemFreight(item.ctrl) > 0) {
+                      <div class="pi-td-sub" style="color: var(--warn);" title="Flete total de la línea">{{ cop(getItemFreight(item.ctrl)) }}</div>
+                    }
                   </td>
 
-                  <!-- Subtotal -->
+                  <!-- Costo total por unidad (incluye flete): sin IVA / con IVA -->
                   <td class="text-end">
-                    <div class="pi-td-computed">{{ getItemSubtotal(item.ctrl) | number:'1.0-0' }}</div>
+                    @if (getUnitTotal(item.ctrl) > 0) {
+                      <div class="pi-td-sub" title="Costo/u + flete/u, sin IVA">
+                        <span class="pi-td-sub-lbl">sin IVA</span> {{ cop(getUnitTotalWithoutVat(item.ctrl)) }}
+                      </div>
+                      <div class="pi-td-computed" title="Costo/u + IVA/u + flete/u">
+                        <span class="pi-td-sub-lbl">con IVA</span> {{ cop(getUnitTotal(item.ctrl)) }}
+                      </div>
+                      @if (getUnitFreight(item.ctrl) > 0) {
+                        <div class="pi-td-sub" style="color: var(--warn);" title="Flete por unidad incluido en el costo total/u">
+                          <span class="pi-td-sub-lbl">incl. flete</span> {{ cop(getUnitFreight(item.ctrl)) }}/u
+                        </div>
+                      }
+                    } @else {
+                      <span class="pi-td-sub">—</span>
+                    }
                   </td>
 
                   <!-- Total ítem (subtotal + IVA + flete) -->
                   <td class="text-end">
-                    <div class="pi-td-total">{{ (getItemSubtotal(item.ctrl) + getItemVat(item.ctrl) + getItemFreight(item.ctrl)) | number:'1.0-0' }}</div>
+                    <div class="pi-td-total">{{ cop(getItemSubtotal(item.ctrl) + getItemVat(item.ctrl) + getItemFreight(item.ctrl)) }}</div>
                   </td>
 
                   <!-- Eliminar -->
